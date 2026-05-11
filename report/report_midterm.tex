@@ -1,0 +1,205 @@
+\documentclass[11pt]{article}
+\usepackage{color}
+\usepackage{amsmath,amsthm,amssymb,multirow,paralist}
+\usepackage[margin=0.8in]{geometry}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{indentfirst}
+
+\begin{document}
+
+\begin{center}
+{\Large \textbf{Detecting AI-Generated Images Using Classical and Deep Learning Approaches}
+
+\vspace{10pt}
+
+Project Midterm Report}
+
+\vspace{10pt}
+
+\textit{Team Members: Jayson Acosta}
+\end{center}
+
+\begin{abstract}
+AI-generated images have become increasingly difficult to distinguish from
+real photographs, posing risks for misinformation and digital trust. This
+project investigates whether classical machine learning models can detect
+AI-generated images using frequency-domain features extracted via the Fast
+Fourier Transform (FFT). We train and evaluate three classifiers---a linear
+perceptron on raw pixel values, logistic regression on FFT magnitude
+features, and a support vector machine (SVM) with an RBF kernel on the same
+FFT features---using a subset of the AI-ArtBench dataset from Kaggle.
+Preliminary results show that the SVM achieves the highest validation
+accuracy of $67.9\%$ (full test results pending a bug fix), followed by
+logistic regression at $60.2\%$ and the perceptron baseline at $50.3\%$. A
+convolutional neural network (CNN) trained on raw RGB images is planned as
+the final model for comparison in the final report.
+\end{abstract}
+
+\section{Introduction}
+
+Recent advances in generative AI have made it possible to produce highly
+realistic synthetic images using tools such as Stable Diffusion, DALL-E 2,
+and Midjourney. These images are increasingly difficult for humans to
+distinguish from real photographs, which raises concerns around
+misinformation, fraud, and erosion of trust in digital media. Automated
+detection of AI-generated images is therefore an important and timely
+problem.
+
+This project frames AI-generated image detection as a binary classification
+task: given an input image, predict whether it is real or AI-generated. We
+compare four machine learning models of increasing complexity. The three
+classical models---a linear perceptron, logistic regression, and an SVM with
+an RBF kernel---have been implemented and evaluated as of this midterm
+checkpoint. A CNN is planned for the final report.
+
+We use the AI-ArtBench dataset from Kaggle, which contains real artwork
+images and AI-generated counterparts produced by several generative models.
+For the classical models, we extract frequency-domain features using the 2D
+Fast Fourier Transform (FFT), motivated by prior work showing that
+generative models produce distinct artifacts in the frequency spectrum. We
+evaluate all models using accuracy, precision, recall, and F1-score on a
+held-out test set.
+
+\section{Related Work}
+
+Frank et al.~\cite{frank2020} provided one of the earliest comprehensive
+analyses of the frequency spectrum of GAN-generated images. They showed
+that current generative neural networks fail to accurately reproduce the
+spectral distributions found in real images, and that a simple classifier
+trained on the frequency representation can reliably distinguish real from
+fake images across multiple GAN architectures. This work directly motivates
+our use of FFT-based features for the classical models.
+
+Rahman et al.~\cite{rahman2023} introduced the ArtiFact dataset, a
+large-scale benchmark containing both real and synthetic images from 25
+different generators including GANs and diffusion models. They proposed a
+multi-class classification scheme with a filter stride reduction strategy
+and demonstrated that detectors trained on diverse generators generalize
+better to unseen architectures. Their dataset design informs our choice of
+a dataset that includes images from multiple generative sources.
+
+\section{Methods}
+
+\subsection{Dataset}
+
+We use the AI-ArtBench dataset available on Kaggle\footnote{\url{https://www.kaggle.com/datasets/ravidussilva/real-ai-art}},
+which contains real art images alongside AI-generated images from several
+generators. Due to computational constraints as a solo student, we sample a
+balanced subset of $20{,}000$ images ($10{,}000$ real, $10{,}000$
+AI-generated) and split it $70/15/15$ into training ($14{,}000$),
+validation ($3{,}000$), and test ($3{,}000$) sets. Stratified splitting
+ensures equal class balance across all splits.
+
+\subsection{Preprocessing and Feature Extraction}
+
+All images are resized to $64 \times 64$ pixels. For the linear perceptron
+baseline, we convert images to grayscale and flatten the pixel values into
+a $4{,}096$-dimensional feature vector, normalized to $[0, 1]$.
+
+For logistic regression and the SVM, we extract frequency-domain features
+using the 2D FFT. Each image is converted to grayscale, and we compute the
+magnitude spectrum of the 2D FFT, apply a log transform ($\log(1 + |F|)$)
+to compress the dynamic range, and shift zero-frequency components to the
+center. The resulting $64 \times 64$ magnitude spectrum is flattened into a
+$4{,}096$-dimensional feature vector. We then apply standard scaling (zero
+mean, unit variance) fitted on the training set.
+
+\subsection{Models}
+
+\textbf{Linear Perceptron.} A single-layer perceptron trained on raw
+grayscale pixel features using the scikit-learn \texttt{Perceptron} class
+with default parameters and a maximum of $1{,}000$ iterations. This serves
+as the weakest baseline.
+
+\textbf{Logistic Regression.} Trained on the FFT magnitude features using
+scikit-learn's \texttt{LogisticRegression} with L2 regularization. We tuned
+the regularization parameter $C \in \{0.01, 0.1, 1, 10\}$ on the validation
+set and selected $C = 0.01$.
+
+\textbf{SVM (RBF Kernel).} Trained on the same FFT features using
+scikit-learn's \texttt{SVC} with an RBF kernel. We tuned $C \in \{1, 10, 100\}$
+and $\gamma \in \{\text{scale}, \text{auto}\}$ on the validation set. Due
+to a bug in the evaluation code (see Section~4), full test set results for
+the SVM are not yet available; this will be resolved for the final report.
+
+\subsection{Evaluation Metrics}
+
+We report accuracy, precision, recall, and F1-score on the held-out test
+set. Since the dataset is balanced, accuracy is a reasonable primary
+metric, but we include precision and recall to understand the types of
+errors each model makes.
+
+\section{Preliminary Results}
+
+Table~\ref{tab:results} summarizes the test set performance of the
+implemented models. Note that the SVM results are omitted pending a bug fix
+in the evaluation pipeline; the best validation accuracy observed during
+hyperparameter tuning was $67.9\%$ ($C = 1$, $\gamma = \text{scale}$), and
+corrected test results will be reported in the final submission.
+
+\begin{table}[h]
+\centering
+\caption{Test set performance of the classical models. SVM results are
+pending a bug fix.}
+\label{tab:results}
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Model} & \textbf{Accuracy} & \textbf{Precision} & \textbf{Recall} & \textbf{F1} \\
+\midrule
+Linear Perceptron (pixels) & 0.503 & 0.503 & 0.475 & 0.489 \\
+Logistic Regression (FFT)  & 0.602 & 0.607 & 0.581 & 0.594 \\
+SVM -- RBF Kernel (FFT)    & \multicolumn{4}{c}{pending bug fix} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The linear perceptron performs near chance ($50.3\%$), confirming that a
+linear model on raw pixels is insufficient for this task. Switching to FFT
+features with logistic regression yields a notable improvement to $60.2\%$,
+supporting the hypothesis that frequency-domain information is more
+discriminative than raw pixels for detecting AI-generated images. The
+logistic regression confusion matrix shows $935$ true negatives and $872$
+true positives against $565$ false positives and $628$ false negatives,
+indicating slightly higher precision than recall---the model is somewhat
+conservative in labeling an image as AI-generated.
+
+The SVM training script encountered a bug before test evaluation could
+complete. The issue is under investigation and will be resolved prior to
+the final report, at which point the full grid search results and test
+metrics will be included.
+
+\section{Future Plan}
+
+The immediate next step is to fix the bug in the SVM evaluation pipeline
+and report its test set performance. Following that, the primary remaining
+task is to implement and train a CNN on the raw RGB images. We plan to use
+a small architecture with 3--4 convolutional layers, batch normalization,
+max pooling, and a fully connected classification head, trained using Adam
+with a learning rate of $10^{-3}$. We will train for up to $30$ epochs with
+early stopping based on validation loss.
+
+We also plan to investigate per-generator performance to determine whether
+certain AI generators are harder to detect than others, and to experiment
+with increasing the training set size to see how it affects the classical
+models. All four models will be compared in the final report with a unified
+analysis.
+
+\begin{thebibliography}{9}
+
+\bibitem{frank2020}
+J.~Frank, T.~Eisenhofer, L.~Sch\"onherr, A.~Fischer, D.~Kolossa, and T.~Holz,
+``Leveraging frequency analysis for deep fake image recognition,''
+in \textit{Proc.\ International Conference on Machine Learning (ICML)},
+2020, pp.\ 3247--3258.
+
+\bibitem{rahman2023}
+M.~A.~Rahman, S.~Paul, A.~A.~Abid, S.~Alam, and R.~Sarker,
+``ArtiFact: A large-scale dataset with artificial and factual images for
+generalizable and robust synthetic image detection,''
+in \textit{Proc.\ IEEE International Conference on Image Processing (ICIP)},
+2023.
+
+\end{thebibliography}
+
+\end{document}

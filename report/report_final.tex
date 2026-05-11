@@ -1,0 +1,410 @@
+\documentclass[11pt]{article}
+\usepackage{color}
+\usepackage{amsmath,amsthm,amssymb,multirow,paralist}
+\usepackage[margin=0.8in]{geometry}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{indentfirst}
+
+\begin{document}
+
+\begin{center}
+{\Large \textbf{Detecting AI-Generated Images Using Classical and Deep Learning Approaches}
+
+\vspace{10pt}
+
+Project Final Report}
+
+\vspace{10pt}
+
+\textit{Team Members: Jayson Acosta}
+\end{center}
+
+\begin{abstract}
+AI-generated images have become increasingly difficult to distinguish from real
+photographs, posing risks for misinformation and digital trust. This project
+compares three classical machine learning models and a convolutional neural
+network (CNN) on the task of detecting AI-generated images. We train a linear
+perceptron on raw grayscale pixels, logistic regression and an SVM with an RBF
+kernel on Fast Fourier Transform (FFT) magnitude features, and a 4-block CNN
+on raw RGB images. All models are evaluated on a balanced 20{,}000-image subset
+of the AI-ArtBench dataset from Kaggle. The CNN achieves the highest test
+accuracy of $90.8\%$, well above the SVM ($67.6\%$), logistic regression
+($60.2\%$), and the perceptron baseline ($53.5\%$). Switching from raw pixels
+to FFT features improves the linear classifier by about seven points, and
+moving from logistic regression to a kernel SVM on the same FFT features adds
+another seven, supporting the idea that frequency-domain artifacts are useful
+for this task even though a CNN ultimately wins.
+\end{abstract}
+
+\section{Introduction}
+
+Recent advances in generative AI have made it possible to produce highly
+realistic synthetic images using tools such as Stable Diffusion, DALL-E 2, and
+Midjourney. These images are increasingly difficult for humans to distinguish
+from real photographs, which raises concerns around misinformation, fraud, and
+erosion of trust in digital media. Automated detection of AI-generated images
+is therefore an important and timely problem.
+
+We frame AI-generated image detection as a binary classification task: given
+an input image, predict whether it is real or AI-generated. We compare four
+machine learning models of increasing complexity. The three classical
+models---a linear perceptron, logistic regression, and an SVM with an RBF
+kernel---are trained on hand-engineered features. The fourth is a small CNN
+trained end-to-end on raw RGB images.
+
+We use the AI-ArtBench dataset from Kaggle, which contains real artwork images
+and AI-generated counterparts produced by several generative models. For the
+classical models, we extract frequency-domain features using the 2D Fast
+Fourier Transform (FFT), motivated by prior work showing that generative
+models produce distinct artifacts in the frequency spectrum. For the CNN, we
+let the model learn its own features directly from raw pixels. We evaluate
+all four models using accuracy, precision, recall, and F1-score on a held-out
+test set, and report confusion matrices to characterize the kinds of errors
+each model makes.
+
+Our main question for this project was how close the classical FFT-based
+models could get to a CNN. Based on prior work, we expected the CNN to win,
+but we wanted to see by how much, and whether the simpler FFT pipeline would
+be a reasonable choice in settings where training time or interpretability
+matters more than peak accuracy.
+
+\section{Related Work}
+
+Frank et al.~\cite{frank2020} provided one of the earliest comprehensive
+analyses of the frequency spectrum of GAN-generated images. They showed that
+current generative neural networks fail to accurately reproduce the spectral
+distributions found in real images, and that a simple classifier trained on
+the frequency representation can reliably distinguish real from fake images
+across multiple GAN architectures. This work directly motivates our use of
+FFT-based features for the classical models.
+
+Rahman et al.~\cite{rahman2023} introduced the ArtiFact dataset, a large-scale
+benchmark containing both real and synthetic images from 25 different
+generators including GANs and diffusion models. They proposed a multi-class
+classification scheme with a filter stride reduction strategy and demonstrated
+that detectors trained on diverse generators generalize better to unseen
+architectures. Their dataset design informs our choice of a dataset that
+includes images from multiple generative sources.
+
+Wang et al.~\cite{wang2020} showed that a CNN trained to detect images from a
+single GAN generator (ProGAN) generalizes surprisingly well to other unseen
+generators, provided enough data augmentation is used during training. This
+suggests that learned spatial features capture cues that aren't specific to
+one generator, which is part of why we expected our CNN to outperform the
+classical models.
+
+Corvi et al.~\cite{corvi2023} extended frequency-domain analysis to diffusion
+models, showing that latent diffusion outputs leave a different but still
+detectable fingerprint in the high-frequency band compared to GAN outputs.
+This is relevant for our setup because AI-ArtBench is dominated by
+diffusion-style generators, so it was not obvious going in that FFT features
+would still work.
+
+Sha et al.~\cite{sha2023} proposed DE-FAKE, a method that combines image
+features with prompt-text features for detecting AI-generated images. They
+benchmark a number of vision-only baselines on diffusion outputs and report
+accuracies in the $80$--$90\%$ range, which gives us a useful reference point
+for interpreting our CNN's $90.8\%$ test accuracy. Their work also points out
+that text metadata (when available) can complement vision features, although
+that is outside the scope of our project since AI-ArtBench does not include
+prompt text.
+
+\section{Methods}
+
+\subsection{Dataset}
+
+We use the AI-ArtBench dataset available on Kaggle\footnote{\url{https://www.kaggle.com/datasets/ravidussilva/real-ai-art}},
+which contains real art images alongside AI-generated images from several
+generators. Due to computational constraints as a solo student, we sample a
+balanced subset of $20{,}000$ images ($10{,}000$ real, $10{,}000$ AI-generated)
+and split it $70/15/15$ into training ($14{,}000$), validation ($3{,}000$),
+and test ($3{,}000$) sets. Stratified splitting ensures equal class balance
+across all splits. The same split (using a fixed random seed) is reused across
+the pixel, FFT, and RGB feature representations so that all four models are
+evaluated on the same images.
+
+\subsection{Preprocessing and Feature Extraction}
+
+All images are resized to $64 \times 64$ pixels. From there we derive three
+feature representations.
+
+For the linear perceptron baseline, we convert images to grayscale by
+averaging the RGB channels and flatten the pixel values into a
+$4{,}096$-dimensional feature vector, normalized to $[0, 1]$.
+
+For logistic regression and the SVM, we extract frequency-domain features
+using the 2D FFT. Each image is converted to grayscale, and we compute the
+magnitude spectrum of the 2D FFT, apply a log transform ($\log(1 + |F|)$) to
+compress the dynamic range, and shift the zero-frequency components to the
+center. The resulting $64 \times 64$ magnitude spectrum is flattened into a
+$4{,}096$-dimensional feature vector. We then apply standard scaling (zero
+mean, unit variance) fitted on the training set.
+
+For the CNN we keep the original $64 \times 64 \times 3$ RGB array and let
+the network learn its own features end-to-end.
+
+\subsection{Models}
+
+\textbf{Linear Perceptron.} A single-layer perceptron trained on raw grayscale
+pixel features using the scikit-learn \texttt{Perceptron} class with default
+parameters and a maximum of $1{,}000$ iterations. This is the weakest baseline.
+
+\textbf{Logistic Regression.} Trained on the FFT magnitude features using
+scikit-learn's \texttt{LogisticRegression} with L2 regularization. We tuned
+the regularization parameter $C \in \{0.01, 0.1, 1, 10\}$ on the validation set.
+
+\textbf{SVM (RBF Kernel).} Trained on the same FFT features using
+scikit-learn's \texttt{SVC} with an RBF kernel. We tuned $C \in \{1, 10, 100\}$
+and $\gamma \in \{\text{scale}, \text{auto}\}$ on the validation set.
+
+\textbf{Convolutional Neural Network.} A small four-block CNN. Each block is
+a $3 \times 3$ convolution with padding $1$, followed by batch normalization,
+ReLU, and $2 \times 2$ max pooling. The four blocks have output channel counts
+$32$, $64$, $128$, and $128$, taking the spatial resolution from $64 \times 64$
+down to $4 \times 4$. The result is flattened, passed through a fully
+connected layer to $512$ units with ReLU and dropout ($p = 0.5$), and then
+projected to a single logit. The full model has about $1.3$ million trainable
+parameters. We train with Adam at a learning rate of $10^{-3}$, batch size
+$64$, and BCE-with-logits loss. We use \texttt{ReduceLROnPlateau} to halve the
+learning rate when validation loss stops improving, and early stopping with a
+patience of $5$ epochs. The maximum number of epochs is $30$. We checkpoint
+the model state with the lowest validation loss and use that for test-set
+evaluation.
+
+\subsection{Evaluation Metrics}
+
+We report accuracy, precision, recall, and F1-score on the held-out test set,
+treating ``AI-generated'' as the positive class. The dataset is balanced, so
+accuracy is a reasonable primary metric, but we include precision and recall
+to characterize whether each model tends to make false positives (real images
+flagged as AI) or false negatives (AI images missed). We also report the full
+confusion matrix for each model.
+
+\section{Experimental Results}
+
+\subsection{Hyperparameter Selection}
+
+The best regularization for logistic regression was $C = 0.01$ on the
+validation set. The best SVM configuration was $C = 1.0$ with
+$\gamma = \text{scale}$. The CNN converged after $17$ epochs (early stopping
+was triggered before reaching the $30$-epoch maximum), with a total training
+time of about $82$ seconds on a single NVIDIA GTX 1070 GPU.
+
+\subsection{Test Set Performance}
+
+Table~\ref{tab:results} reports test-set accuracy, precision, recall, and
+F1-score for all four models. The linear perceptron on raw pixels performs
+near chance ($53.5\%$), confirming that raw pixel intensities are not very
+useful for a linear model on this task. Switching to FFT features produces a
+clear improvement: logistic regression rises to $60.2\%$ and the RBF SVM to
+$67.6\%$. The CNN, given no hand-engineered features at all, achieves
+$90.8\%$, which is a wide margin over the best classical model.
+
+\begin{table}[h]
+\centering
+\caption{Test set performance of all four models. The positive class is
+``AI-generated.'' Best result in each column is shown in bold.}
+\label{tab:results}
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Model} & \textbf{Accuracy} & \textbf{Precision} & \textbf{Recall} & \textbf{F1} \\
+\midrule
+Linear Perceptron (pixels) & 0.5353 & 0.5360 & 0.5267 & 0.5313 \\
+Logistic Regression (FFT)  & 0.6023 & 0.6068 & 0.5813 & 0.5938 \\
+SVM -- RBF Kernel (FFT)    & 0.6763 & 0.6772 & 0.6740 & 0.6756 \\
+CNN (raw RGB)              & \textbf{0.9077} & \textbf{0.9042} & \textbf{0.9120} & \textbf{0.9081} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Confusion Matrices}
+
+Table~\ref{tab:cms} shows the test-set confusion matrices for all four
+models. A few patterns are worth noting. The perceptron's errors are spread
+roughly evenly between false positives and false negatives, which is what
+you'd expect from a near-chance classifier. The logistic regression and SVM
+both lean slightly toward false negatives---they're a little more conservative
+about labeling an image as AI-generated, which lines up with their precision
+being slightly higher than recall in Table~\ref{tab:results}. The CNN is the
+most balanced of the four, with false positives and false negatives in
+roughly equal numbers ($145$ vs.\ $132$).
+
+\begin{table}[h]
+\centering
+\caption{Confusion matrices on the test set ($N = 3{,}000$). Rows are true
+labels, columns are predicted labels.}
+\label{tab:cms}
+\begin{tabular}{lcc@{\hspace{2em}}cc}
+\toprule
+& \multicolumn{2}{c}{\textbf{Perceptron (pixels)}} & \multicolumn{2}{c}{\textbf{Logistic Reg.\ (FFT)}} \\
+& Pred Real & Pred AI & Pred Real & Pred AI \\
+\midrule
+True Real & 816 & 684 & 935 & 565 \\
+True AI   & 710 & 790 & 628 & 872 \\
+\midrule
+& \multicolumn{2}{c}{\textbf{SVM-RBF (FFT)}} & \multicolumn{2}{c}{\textbf{CNN (RGB)}} \\
+& Pred Real & Pred AI & Pred Real & Pred AI \\
+\midrule
+True Real & 1018 & 482 & 1355 & 145 \\
+True AI   & 489  & 1011 & 132  & 1368 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{CNN vs.\ SVM Comparison}
+
+The CNN made substantially fewer errors than the SVM on the test set
+($277$ vs.\ $971$), so the improvement is unlikely to be due to random
+variation alone. A formal McNemar test would almost certainly find the
+difference statistically significant, although we did not compute the exact
+paired contingency counts required for the test.
+
+\subsection{Discussion}
+
+A few things stand out from these results.
+
+The biggest jump from the perceptron to logistic regression came from
+switching the feature representation, not the model. Both are linear
+classifiers with similar optimization, but going from raw pixels to FFT
+magnitudes added almost seven points of accuracy. This matches the finding
+in Frank et al.~\cite{frank2020} that generative models leave artifacts in
+the frequency domain that aren't visible in the pixel grid.
+
+The SVM's gain over logistic regression on the same FFT features is also
+about seven points, from $60.2\%$ to $67.6\%$. This suggests that the
+relationship between FFT magnitude and the real-vs-AI label isn't purely
+linear, and the RBF kernel can pick up structure that logistic regression
+misses. Interestingly, the gain from logistic regression to SVM is similar
+in size to the gain from pixels to FFT---so on this dataset, model class
+matters about as much as feature representation does, at least within the
+classical pipeline.
+
+The CNN beats every classical model by a wide margin without using any
+hand-engineered features. This isn't a surprising result on its own, but the
+size of the gap (about $23$ points over the best classical model) suggests
+there are spatial cues---textures, local color statistics, edge
+patterns---that the FFT magnitude spectrum throws away and that even a small
+4-block CNN can learn. The CNN's balanced confusion matrix also suggests it
+hasn't learned a degenerate decision boundary that just favors one class.
+This is broadly consistent with the gap reported in Sha et al.~\cite{sha2023},
+where vision-only CNN baselines on diffusion outputs land in the $80$--$90\%$
+accuracy range. Our CNN sits at the high end of that range, which is somewhat
+encouraging given how small the model is---about $1.3$ million parameters and
+under a minute and a half of training time on a single consumer GPU.
+
+It's worth noting that we did not use any data augmentation (random crops,
+flips, color jitter, etc.) when training the CNN. Wang et al.~\cite{wang2020}
+show that augmentation has a large effect on cross-generator generalization
+for AI-image detectors, so a CNN trained with augmentation would likely
+generalize better to unseen generators than ours does---but our test set is
+in-distribution, so it is unclear how much augmentation would have helped us
+specifically. This is something to revisit if we extend the project.
+
+It is also worth looking at \emph{which} kinds of errors each model makes,
+not just how many. The perceptron's $684$ false positives and $710$ false
+negatives are roughly balanced, which is consistent with a near-chance
+classifier. Logistic regression and the SVM, by contrast, both lean toward
+false negatives ($628$ vs.\ $565$ for LogReg; $489$ vs.\ $482$ for SVM),
+meaning they are slightly more likely to let an AI-generated image pass as
+real than the reverse. The CNN flips this pattern, with slightly more false
+positives ($145$) than false negatives ($132$). For a real-world deployment
+intended to catch AI-generated images, false-negative bias is the worse
+failure mode---it means letting fakes through---so the CNN's error
+distribution is also slightly more useful in that practical sense, on top of
+its overall accuracy advantage. None of these biases are large, however, and
+all four models could be tuned via a different decision threshold if a
+deployment specifically wanted to minimize one error type at the cost of the
+other.
+
+A separate consideration is computational cost. The perceptron and logistic
+regression both train in a few seconds on CPU. The RBF SVM is the slowest
+classical model on this dataset, taking approximately $4.5$ minutes for the
+full $C \times \gamma$ grid search plus the final retrain on $14{,}000$
+samples. The CNN trains in about $82$ seconds on a single consumer GPU, which
+is faster in wall-clock time than the SVM despite its much larger parameter
+count. At inference time, all four models are fast enough for practical use
+(milliseconds per image), but the classical models have one advantage worth
+noting: their decision functions are easier to inspect. A practitioner can
+look at the FFT coefficients with the largest weights in logistic regression
+to see \emph{which} frequencies the model is keying on, while interpreting a
+CNN's decisions requires more work (e.g., gradient-based saliency or
+activation maps). For a deployment context where auditability matters, the
+classical FFT pipeline may still be preferable to the CNN despite the
+accuracy gap.
+
+\subsection{Limitations}
+
+There are a few things this project does not address. First, AI-ArtBench
+mixes images from multiple generators in both training and test, so all four
+models were evaluated on images drawn from generator distributions they had
+already seen during training. Real-world detectors are usually deployed
+against new generators that didn't exist at training time, and prior
+work~\cite{wang2020} suggests that's a much harder problem than the
+in-distribution setting we're testing here. Our reported accuracies are
+therefore likely optimistic relative to a true deployment setting. Second,
+our preprocessing pipeline did not retain the source folder of each test
+image, so we couldn't break down CNN accuracy by individual generator within
+the test set. That kind of analysis would help show whether the CNN is
+uniformly good across generators or carried by one or two easy ones, and
+would be a natural thing to add in a follow-up.
+
+\section{Conclusion}
+
+We compared three classical machine learning models and a small CNN on the
+task of detecting AI-generated images using the AI-ArtBench dataset. The
+main takeaway is that both feature representation and model class matter
+for the classical pipeline: switching from raw pixels to FFT features moved
+a linear classifier from near-chance to $60\%$, and moving from logistic
+regression to a kernel SVM on the same features added another $7$ points to
+$68\%$. The CNN, given no hand-engineered features at all, reached $91\%$
+test accuracy, a substantial margin over every classical model. These
+results match what the broader literature on AI-image detection has found:
+learned spatial features beat any single hand-crafted feature, but FFT
+features are still a strong, lightweight, and interpretable baseline.
+
+For future work, the most important step is testing cross-generator
+generalization---training on some generators and evaluating on others---to
+see how robust the CNN really is outside the in-distribution setting. Other
+useful directions include combining FFT and CNN features into a single
+classifier (since they may capture complementary cues) and looking at the
+calibration of the CNN's predicted probabilities so that the score can be
+used with tunable thresholds in a downstream filtering system.
+
+\begin{thebibliography}{9}
+
+\bibitem{frank2020}
+J.~Frank, T.~Eisenhofer, L.~Sch\"onherr, A.~Fischer, D.~Kolossa, and T.~Holz,
+``Leveraging frequency analysis for deep fake image recognition,''
+in \textit{Proc.\ International Conference on Machine Learning (ICML)},
+2020, pp.\ 3247--3258.
+
+\bibitem{rahman2023}
+M.~A.~Rahman, S.~Paul, A.~A.~Abid, S.~Alam, and R.~Sarker,
+``ArtiFact: A large-scale dataset with artificial and factual images for
+generalizable and robust synthetic image detection,''
+in \textit{Proc.\ IEEE International Conference on Image Processing (ICIP)},
+2023.
+
+\bibitem{wang2020}
+S.-Y.~Wang, O.~Wang, R.~Zhang, A.~Owens, and A.~A.~Efros,
+``CNN-generated images are surprisingly easy to spot$\ldots$ for now,''
+in \textit{Proc.\ IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR)}, 2020.
+
+\bibitem{corvi2023}
+R.~Corvi, D.~Cozzolino, G.~Zingarini, G.~Poggi, K.~Nagano, and L.~Verdoliva,
+``On the detection of synthetic images generated by diffusion models,''
+in \textit{Proc.\ IEEE International Conference on Acoustics, Speech and
+Signal Processing (ICASSP)}, 2023.
+
+\bibitem{sha2023}
+Z.~Sha, Z.~Li, N.~Yu, and Y.~Zhang,
+``DE-FAKE: Detection and attribution of fake images generated by text-to-image
+generation models,''
+in \textit{Proc.\ ACM SIGSAC Conference on Computer and Communications
+Security (CCS)}, 2023.
+
+\end{thebibliography}
+
+\end{document}

@@ -1,0 +1,15 @@
+# LaTeX artifacts
+*.aux
+*.log
+*.out
+*.synctex.gz
+*.fls
+*.fdb_latexmk
+
+# Machine Learning artifacts
+*.npz
+
+# Python
+__pycache__/
+.venv
+venv
